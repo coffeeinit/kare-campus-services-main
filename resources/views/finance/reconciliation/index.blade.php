@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Payment reconciliation', 'pageLabel' => 'Fees / Reconciliation'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Shared payment ledger</div><h1>Gateway reconciliation</h1><p>Inspect callback events and retry unresolved records.</p></div></section>
+<article class="card"><div class="card-body table-wrap"><table class="data-table"><thead><tr><th>Event</th><th>Payment</th><th>Student</th><th>Status</th><th>Received</th><th></th></tr></thead><tbody>@forelse($events as $event)<tr><td>{{ $event->gateway_event_id }}</td><td>{{ $event->paymentIntent?->reference }}</td><td>{{ $event->paymentIntent?->student?->register_number }}</td><td>{{ ucfirst($event->status) }}</td><td>{{ $event->received_at }}</td><td><a class="text-link" href="{{ route('finance.reconciliation.show', $event) }}">Review</a></td></tr>@empty<tr><td colspan="6">No gateway events found.</td></tr>@endforelse</tbody></table>{{ $events->links() }}</div></article>
+@endsection

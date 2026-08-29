@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Transactions', 'pageLabel' => 'Fees / Transactions'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Shared payment ledger</div><h1>Transactions</h1><p>Hostel, Transport, and common fee payment intents in one ledger.</p></div></section>
+<article class="card"><div class="card-body table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Student</th><th>Purpose</th><th>Amount</th><th>Gateway</th><th>Status</th></tr></thead><tbody>@forelse($transactions as $transaction)<tr><td><a class="text-link" href="{{ route('finance.transactions.show', $transaction) }}">{{ $transaction->reference }}</a></td><td>{{ $transaction->student?->register_number }} — {{ $transaction->student?->person?->first_name }}</td><td>{{ $transaction->purpose_type }}</td><td>{{ $transaction->currency }} {{ number_format((float) $transaction->amount, 2) }}</td><td>{{ $transaction->gateway ?: 'Internal' }}</td><td>{{ ucfirst($transaction->status) }}</td></tr>@empty<tr><td colspan="6">No transactions found.</td></tr>@endforelse</tbody></table>{{ $transactions->links() }}</div></article>
+@endsection

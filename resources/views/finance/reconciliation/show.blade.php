@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Gateway event', 'pageLabel' => 'Fees / Reconciliation'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Gateway reconciliation</div><h1>{{ $event->gateway_event_id }}</h1><p>{{ $event->paymentIntent?->reference }} · {{ ucfirst($event->status) }}</p></div></section>
+<article class="card"><div class="card-body"><dl class="detail-list"><div><dt>Event type</dt><dd>{{ $event->event_type }}</dd></div><div><dt>Payment</dt><dd>{{ $event->paymentIntent?->reference }}</dd></div><div><dt>Amount</dt><dd>{{ $event->amount }}</dd></div><div><dt>Received</dt><dd>{{ $event->received_at }}</dd></div><div><dt>Payload</dt><dd><pre>{{ json_encode($event->payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) }}</pre></dd></div></dl>@if(in_array($event->status, ['failed', 'pending', 'manual_review']))<form method="POST" action="{{ route('finance.reconciliation.retry', $event) }}">@csrf<button class="btn btn-primary">Request retry</button></form>@endif</div></article>
+@endsection

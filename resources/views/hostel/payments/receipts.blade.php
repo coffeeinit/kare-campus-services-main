@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Hostel receipts', 'pageLabel' => 'Hostel / Payments'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Hostel finance</div><h1>Payment receipts</h1><p>Completed Hostel payments and their generated receipts.</p></div></section>
+<article class="card"><div class="card-body table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Student</th><th>Amount</th><th>Status</th><th>Receipt</th></tr></thead><tbody>@forelse($payments as $payment)<tr><td>{{ $payment->reference }}</td><td>{{ $payment->student?->person?->first_name }} {{ $payment->student?->person?->last_name }}</td><td>{{ $payment->currency }} {{ number_format((float) $payment->amount, 2) }}</td><td>{{ ucfirst($payment->status) }}</td><td><a class="card-link" href="{{ route('hostel.receipts.show', $payment) }}">{{ $payment->receipt?->receipt_number ?: 'Generate receipt' }}</a></td></tr>@empty<tr><td colspan="5">No completed Hostel payments are available.</td></tr>@endforelse</tbody></table>{{ $payments->links() }}</div></article>
+@endsection

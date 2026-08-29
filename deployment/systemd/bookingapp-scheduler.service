@@ -1,0 +1,70 @@
+# Laravel Scheduler - Production Systemd Service
+# Copy to: /etc/systemd/system/laravel-scheduler.service
+# Enable: systemctl daemon-reload && systemctl enable laravel-scheduler && systemctl start laravel-scheduler
+# Status: systemctl status laravel-scheduler && journalctl -u laravel-scheduler -f
+#
+# Runs: php artisan schedule:work
+# Executes scheduled commands from routes/console.php:
+#   - hostel:raise-dues --limit=100 (daily 02:00)
+#   - hostel:raise-bills --limit=100 (daily 02:30)
+#   - transport:raise-dues --limit=100 (daily 03:00)
+#   - transport:raise-bills --limit=100 (daily 03:30)
+
+[Unit]
+Description=Laravel Scheduler - booking.university.com
+Documentation=https://laravel.com/docs/scheduling
+After=network.target network-online.target postgresql.service
+Wants=network-online.target postgresql.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/booking
+Environment="APP_ENV=production"
+Environment="APP_DEBUG=false"
+# Point the TOML env loader at this app's config file (loaded by bootstrap/load-toml-env.php)
+Environment="ENV_TOML_PATH=/etc/booking/booking.toml"
+ExecStart=/usr/bin/php artisan schedule:work --no-interaction
+ExecReload=/bin/kill -SIGHUP $MAINPID
+ExecStop=/bin/kill -SIGTERM $MAINPID
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=255
+
+# Resource limits
+LimitNOFILE=65536
+LimitNPROC=32768
+LimitCORE=infinity
+MemoryLimit=256M
+CPUQuota=100%
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/booking/storage /var/www/booking/bootstrap/cache /var/log/laravel
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @keyring @clock @cpu-time @debug @module @raw-io @reboot @swap
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=laravel-scheduler-booking
+
+[Install]
+WantedBy=multi-user.target

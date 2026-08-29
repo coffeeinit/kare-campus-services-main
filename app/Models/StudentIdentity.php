@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class StudentIdentity extends Model
+{
+    use HasFactory;
+    protected $fillable = ['user_id', 'student_profile_id', 'identity_status', 'activated_at', 'deactivated_at'];
+    protected function casts(): array { return ['activated_at' => 'datetime', 'deactivated_at' => 'datetime']; }
+    public function user(): BelongsTo { return $this->belongsTo(User::class); }
+    public function studentProfile(): BelongsTo { return $this->belongsTo(StudentProfile::class); }
+}

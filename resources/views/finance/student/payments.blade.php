@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Payment history', 'pageLabel' => 'Fees / Payments'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Shared Fees portal</div><h1>Payment history</h1><p>All Hostel, Transport, and common fee payments in one account.</p></div></section>
+<article class="card"><div class="card-body table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Purpose</th><th>Amount</th><th>Gateway</th><th>Status</th><th></th></tr></thead><tbody>@forelse($payments as $payment)<tr><td><a class="text-link" href="{{ route('student.payments.show', $payment) }}">{{ $payment->reference }}</a></td><td>{{ $payment->purpose_type }}</td><td>{{ $payment->currency }} {{ number_format((float) $payment->amount, 2) }}</td><td>{{ $payment->gateway ?: 'Internal' }}</td><td>{{ ucfirst($payment->status) }}</td><td>@if($payment->receipt)<a class="text-link" href="{{ route('student.receipts.show', $payment->receipt) }}">Receipt</a>@endif</td></tr>@empty<tr><td colspan="6">No payments found.</td></tr>@endforelse</tbody></table>{{ $payments->links() }}</div></article>
+@endsection

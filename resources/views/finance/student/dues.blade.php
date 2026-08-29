@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'My fees', 'pageLabel' => 'Fees / My account'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Shared Fees portal</div><h1>My fees</h1><p>{{ $student->register_number }} — {{ $student->person?->first_name }} {{ $student->person?->last_name }}</p></div><a class="btn btn-secondary" href="{{ route('student.payments.index') }}">Payment history</a></section>
+<article class="card"><div class="card-body table-wrap"><table class="data-table"><thead><tr><th>Fee head</th><th>Period</th><th>Source</th><th>Due</th><th>Paid</th><th>Status</th></tr></thead><tbody>@forelse($dues as $due)<tr><td>{{ $due->feeHead?->name }}</td><td>{{ $due->academicPeriod?->name }}</td><td>{{ ucfirst($due->source_type) }}</td><td>₹ {{ number_format((float) $due->amount_due, 2) }}</td><td>₹ {{ number_format((float) $due->amount_paid, 2) }}</td><td>{{ ucfirst($due->status) }}</td></tr>@empty<tr><td colspan="6">No fee dues found.</td></tr>@endforelse</tbody></table>{{ $dues->links() }}</div></article>
+@endsection

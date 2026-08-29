@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Hostel allocation', 'pageLabel' => 'Student / Hostel'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Student Hostel workspace</div><h1>Allocation detail</h1><p>Allocation history is retained for operational and audit review.</p></div></section>
+<article class="card"><div class="card-body"><dl class="detail-list"><div><dt>Hostel</dt><dd>{{ $allocation->bed?->room?->hostel?->name }}</dd></div><div><dt>Room</dt><dd>{{ $allocation->bed?->room?->room_number }}</dd></div><div><dt>Bed</dt><dd>{{ $allocation->bed?->bed_number }}</dd></div><div><dt>Started</dt><dd>{{ $allocation->starts_at?->format('d M Y, H:i') }}</dd></div><div><dt>Ended</dt><dd>{{ $allocation->ends_at?->format('d M Y, H:i') ?: 'Current' }}</dd></div><div><dt>Status</dt><dd>{{ ucfirst($allocation->status) }}</dd></div><div><dt>Application</dt><dd>{{ $allocation->application?->reference }}</dd></div></dl><a class="btn btn-secondary" href="{{ route('student.hostel.allocations.index') }}">Back to allocations</a></div></article>
+@endsection

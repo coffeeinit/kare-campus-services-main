@@ -1,0 +1,75 @@
+# Laravel Octane (Swoole) - Generic App Server Service
+# Renamed "octane" -> "bookingapp" so you can run MULTIPLE Laravel services per box.
+# Each app gets its own unit: bookingapp.service, feeapp.service, mailapp.service, ...
+# Customize the unit name + port + paths per app.
+#
+# Copy to: /etc/systemd/system/bookingapp.service
+# Enable: systemctl daemon-reload && systemctl enable bookingapp && systemctl start bookingapp
+# Status: systemctl status bookingapp && journalctl -u bookingapp -f
+#
+# Nginx must proxy to the port below (bookingapp_backend in the nginx conf).
+
+[Unit]
+Description=Laravel Octane (Swoole) App Server - booking
+Documentation=https://laravel.com/docs/octane
+After=network.target network-online.target postgresql.service pgbouncer.service
+Wants=network-online.target postgresql.service pgbouncer.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=notify
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/booking
+# Point the TOML env loader at this app's config file (loaded by bootstrap/load-toml-env.php)
+Environment="ENV_TOML_PATH=/etc/booking/booking.toml"
+ExecStart=/usr/bin/php artisan octane:start \
+    --server=swoole \
+    --host=0.0.0.0 \
+    --port=8000 \
+    --workers=32 \
+    --task-workers=8 \
+    --max-requests=500 \
+    --cork=1000 \
+    --cork-packets=10
+ExecReload=/bin/kill -SIGUSR1 $MAINPID
+ExecStop=/bin/kill -SIGTERM $MAINPID
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=255
+
+# Resource limits (adjust for 256GB RAM)
+LimitNOFILE=1048576
+LimitNPROC=65535
+LimitCORE=infinity
+MemoryLimit=12G
+CPUQuota=800%
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/booking/storage /var/www/booking/bootstrap/cache /var/log/laravel
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@mount @keyring @clock @cpu-time @debug @module @raw-io @reboot @swap
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=bookingapp
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,130 @@
+# Prometheus Configuration for KARE Campus Services
+# Scrapes: bookingapp, node-exporter, cadvisor, postgres, redis, pgbouncer, nginx
+# Alerting: via Alertmanager (not included - add if needed)
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: 'booking-prod'
+    environment: 'production'
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []  # Add Alertmanager if needed
+
+rule_files: []
+
+scrape_configs:
+  # ---------------------------------------------------------
+  # Prometheus self-monitoring
+  # ---------------------------------------------------------
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # ---------------------------------------------------------
+  # Laravel Octane (bookingapp) - via prometheus_client_php
+  # Requires: composer require promphp/prometheus_client_php
+  # Add middleware to expose /metrics endpoint
+  # ---------------------------------------------------------
+  - job_name: 'bookingapp'
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['bookingapp:8000']
+        labels:
+          service: 'bookingapp'
+          type: 'http'
+
+  # ---------------------------------------------------------
+  # Node Exporter - Host metrics (CPU, RAM, Disk, Network)
+  # ---------------------------------------------------------
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['node-exporter:9100']
+        labels:
+          service: 'node-exporter'
+          type: 'host'
+
+  # ---------------------------------------------------------
+  # cAdvisor - Container metrics
+  # ---------------------------------------------------------
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['cadvisor:8080']
+        labels:
+          service: 'cadvisor'
+          type: 'container'
+
+  # ---------------------------------------------------------
+  # PostgreSQL - via postgres_exporter
+  # Add: --collector.database, --collector.pg_stat_statements, etc.
+  # ---------------------------------------------------------
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres:5432']
+        labels:
+          service: 'postgres'
+          type: 'database'
+    # Note: Requires postgres_exporter sidecar or use pg_stat_statements directly
+
+  # ---------------------------------------------------------
+  # Redis - via redis_exporter
+  # ---------------------------------------------------------
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis:6379']
+        labels:
+          service: 'redis'
+          type: 'cache'
+
+  # ---------------------------------------------------------
+  # PgBouncer - Connection pool metrics
+  # ---------------------------------------------------------
+  - job_name: 'pgbouncer'
+    static_configs:
+      - targets: ['pgbouncer:6432']
+        labels:
+          service: 'pgbouncer'
+          type: 'pooler'
+
+  # ---------------------------------------------------------
+  # Nginx - via nginx-prometheus-exporter
+  # Requires nginx with stub_status module
+  # ---------------------------------------------------------
+  - job_name: 'nginx'
+    static_configs:
+      - targets: ['nginx:80']
+        labels:
+          service: 'nginx'
+          type: 'proxy'
+
+  # ---------------------------------------------------------
+  # Umami Analytics - Application metrics
+  # ---------------------------------------------------------
+  - job_name: 'umami'
+    static_configs:
+      - targets: ['umami:3000']
+        labels:
+          service: 'umami'
+          type: 'analytics'
+
+  # ---------------------------------------------------------
+  # Grafana - Self-monitoring
+  # ---------------------------------------------------------
+  - job_name: 'grafana'
+    static_configs:
+      - targets: ['grafana:3000']
+        labels:
+          service: 'grafana'
+          type: 'visualization'
+
+# ---------------------------------------------------------
+# Remote write (for long-term storage / Cortex / Thanos / Mimir)
+# ---------------------------------------------------------
+# remote_write:
+#   - url: "https://cortex.example.com/api/prom/push"
+#     basic_auth:
+#       username: "user"
+#       password: "pass"

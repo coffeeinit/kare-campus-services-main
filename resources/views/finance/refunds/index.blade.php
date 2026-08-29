@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Refunds', 'pageLabel' => 'Fees / Refunds'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Shared payment ledger</div><h1>Refund requests</h1><p>Audited refund requests for common, Hostel, and Transport payments.</p></div></section>
+<article class="card"><div class="card-body table-wrap"><table class="data-table"><thead><tr><th>Payment</th><th>Student</th><th>Amount</th><th>Reason</th><th>Status</th><th>Requested by</th></tr></thead><tbody>@forelse($refunds as $refund)<tr><td>{{ $refund->paymentIntent?->reference }}</td><td>{{ $refund->student?->register_number }} — {{ $refund->student?->person?->first_name }}</td><td>₹ {{ number_format((float) $refund->amount, 2) }}</td><td>{{ $refund->reason }}</td><td>{{ ucfirst($refund->status) }}</td><td>{{ $refund->requestedBy?->name ?: $refund->requestedBy?->email }}</td></tr>@empty<tr><td colspan="6">No refund requests found.</td></tr>@endforelse</tbody></table>{{ $refunds->links() }}</div></article>
+@endsection

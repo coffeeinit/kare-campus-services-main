@@ -1,0 +1,5 @@
+@extends('layouts.app', ['title' => 'Import fee dues', 'pageLabel' => 'Fees / Import'])
+@section('content')
+<section class="page-heading"><div><div class="eyebrow">Shared Fees portal</div><h1>Import dues</h1><p>Upload a CSV with register_number, fee_head_code, and amount columns.</p></div></section>
+<article class="card"><div class="card-body"><form method="POST" action="{{ route('finance.dues.import') }}" enctype="multipart/form-data" class="form-grid">@csrf<label class="field"><span>Academic period</span><select name="academic_period_id" required>@foreach($periods as $period)<option value="{{ $period->id }}">{{ $period->name }}</option>@endforeach</select></label><label class="field"><span>Source type</span><input name="source_type" value="common" required></label><label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv" required></label><div class="field"><span>&nbsp;</span><button class="btn btn-primary">Process import</button></div></form></div></article>
+@endsection
