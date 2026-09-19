@@ -1,5 +1,6 @@
 @extends('layouts.app', ['title' => 'Hall payments', 'pageLabel' => 'Halls / Payments'])
 @section('content')
+@include('hall.partials.navigation')
 @if(session('status'))<div class="alert alert-success">{{ session('status') }}</div>@endif
 <section class="page-heading"><div><div class="eyebrow">Free-booking model</div><h1>Payments</h1><p>Hall bookings are free. Gateway intents below are expected to be empty; confirmed bookings are the ledger.</p></div></section>
 <section class="card"><div class="card-header"><div><h2>Gateway intents</h2><p>{{ $payments->total() }} records</p></div></div><div class="card-body"><div class="table-wrap"><table class="data-table"><thead><tr><th>Reference</th><th>Amount</th><th>Status</th></tr></thead><tbody>@forelse($payments as $payment)<tr><td>{{ $payment->reference }}</td><td>{{ $payment->amount }}</td><td>{{ $payment->status }}</td></tr>@empty<tr><td colspan="3" class="empty-state">No gateway payments — bookings are free.</td></tr>@endforelse</tbody></table></div><div class="pagination-row">{{ $payments->links() }}</div></div></section>

@@ -1,5 +1,6 @@
 @extends('layouts.app', ['title' => $booking->reference, 'pageLabel' => 'Halls / Booking'])
 @section('content')
+@include('hall.partials.navigation')
 @if(session('status'))<div class="alert alert-success">{{ session('status') }}</div>@endif
 @if($errors->any())<div class="form-alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 <section class="page-heading"><div><div class="eyebrow">{{ $booking->reference }} · {{ str_replace('_', ' ', ucfirst($booking->event_type)) }}</div><h1>{{ $booking->event_name }}</h1><p><span class="status-chip {{ $booking->status === 'confirmed' ? 'open' : 'pending' }}">{{ str_replace('_', ' ', ucfirst($booking->status)) }}</span> Free booking</p></div><div class="actions">@if($booking->status === 'pending_approval')@can('halls.book')<a class="btn btn-secondary" href="{{ route('halls.bookings.edit', $booking) }}">Edit</a>@endcan@endif<a class="btn btn-secondary" href="{{ route('halls.bookings.confirmation', $booking) }}">Confirmation</a><a class="btn btn-secondary" href="{{ route('halls.bookings.invoice', $booking) }}">Invoice (free)</a></div></section>

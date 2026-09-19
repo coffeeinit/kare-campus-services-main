@@ -160,3 +160,14 @@ button { font: inherit; }
 .link-button { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; }
 @media (max-width: 980px) { .quick-links-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .quick-links-grid { grid-template-columns: 1fr; } }
+
+/* Module navigation: shared workspace tabs used by Transport and Hall views. */
+.module-nav { display: flex; align-items: end; justify-content: space-between; gap: 22px; margin: 0 0 22px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 5px 14px rgba(21, 47, 82, .04); }
+.module-nav-intro { display: grid; gap: 3px; min-width: 140px; }
+.module-nav-intro strong { color: var(--ink); font-size: 14px; }
+.module-nav-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.module-nav-link { color: var(--muted); border-radius: 7px; padding: 8px 10px; font-size: 12px; font-weight: 700; text-decoration: none; transition: color .15s ease, background .15s ease, box-shadow .15s ease; }
+.module-nav-link:hover { color: var(--ink); background: #f5f8fc; }
+.module-nav-link.is-active { color: #2459a0; background: var(--blue-soft); box-shadow: inset 0 0 0 1px #cbdcf5; }
+@media (max-width: 900px) { .module-nav { display: block; } .module-nav-links { justify-content: flex-start; margin-top: 12px; } }
+@media (max-width: 560px) { .module-nav { margin-bottom: 18px; padding: 12px; } .module-nav-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .module-nav-link { text-align: center; } }
