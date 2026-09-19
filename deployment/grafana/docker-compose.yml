@@ -1,0 +1,55 @@
+version: '3.8'
+
+# =============================================================================
+# GRAFANA - Dashboards Reading from Prometheus
+# Access: https://grafana.booking.university.com
+#
+# STANDALONE — run this file on its own:
+#   cd grafana && docker-compose up -d
+#
+# Requires monitoring-network to exist first (see prometheus/docker-compose.yml
+# header), and requires prometheus to already be running (Grafana will just
+# show "no data" in panels until it starts if you run this first, but it
+# won't fail to start).
+# =============================================================================
+
+services:
+  grafana:
+    image: grafana/grafana:10.2.0
+    container_name: booking-grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_SERVER_ROOT_URL=https://grafana.booking.university.com
+      - GF_SERVER_SERVE_FROM_SUB_PATH=true
+    volumes:
+      - ./datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    expose:
+      - "3000"
+    networks:
+      - monitoring-network
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1'
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.grafana.rule=Host(`grafana.booking.university.com`)"
+      - "traefik.http.routers.grafana.entrypoints=websecure"
+      - "traefik.http.routers.grafana.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.grafana.middlewares=internal-ip@file"
+      - "traefik.http.services.grafana.loadbalancer.server.port=3000"
+
+networks:
+  monitoring-network:
+    external: true
+
+volumes:
+  grafana-data:
+    driver: local

@@ -1,0 +1,111 @@
+# Traefik Dynamic Configuration
+# Handles: non-Docker services, middleware, TLS options
+# Mounted at: /etc/traefik/dynamic/traefik.yml
+
+# Middlewares
+http:
+  middlewares:
+    # Internal IP allowlist (for prometheus, grafana, traefik dashboard)
+    internal-ip:
+      ipWhiteList:
+        sourceRange:
+          - "10.0.0.0/8"
+          - "172.16.0.0/12"
+          - "192.168.0.0/16"
+          - "127.0.0.1/32"
+
+    # Security headers
+    security-headers:
+      headers:
+        customRequestHeaders:
+          X-Forwarded-Proto: "https"
+        customResponseHeaders:
+          X-Frame-Options: "SAMEORIGIN"
+          X-Content-Type-Options: "nosniff"
+          Referrer-Policy: "strict-origin-when-cross-origin"
+        sslRedirect: true
+        stsSeconds: 31536000
+        stsIncludeSubdomains: true
+        stsPreload: true
+        forceSTSHeader: true
+
+    # Rate limiting
+    default-ratelimit:
+      rateLimit:
+        average: 100
+        burst: 200
+
+    # Strip prefix for sub-path routing
+    strip-api-prefix:
+      stripPrefix:
+        prefixes:
+          - "/api"
+
+    # Basic auth for protected endpoints (use with htpasswd file)
+    # basic-auth:
+    #   basicAuth:
+    #     usersFile: "/etc/traefik/usersfile"
+    #     removeHeader: true
+
+  routers:
+    # Health check endpoint (no auth)
+    health:
+      rule: "PathPrefix(`/health`) || PathPrefix(`/up`)"
+      service: "noop@internal"
+      middlewares:
+        - "internal-ip"
+
+  services:
+    # No-op service for health checks
+    noop:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1"
+
+# TLS Options
+tls:
+  options:
+    default:
+      minVersion: "VersionTLS12"
+      cipherSuites:
+        - "TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
+        - "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384"
+        - "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"
+      curvePreferences:
+        - "CurveP521"
+        - "CurveP384"
+
+# Non-Docker services (example - uncomment and configure)
+# http:
+#   services:
+#     legacy-app:
+#       loadBalancer:
+#         servers:
+#           - url: "http://legacy-server:8080"
+#         healthCheck:
+#           path: "/health"
+#           interval: "30s"
+#   routers:
+#     legacy:
+#       rule: "Host(`legacy.booking.university.com`)"
+#       service: "legacy-app"
+#       tls:
+#         certResolver: "letsencrypt"
+#       middlewares:
+#         - "security-headers"
+#         - "default-ratelimit"
+
+# TCP services (databases, etc.) - if needed
+# tcp:
+#   routers:
+#     pgbouncer-tcp:
+#       rule: "HostSNI(`*`)"
+#       service: "pgbouncer-svc"
+#       tls: {}
+#   services:
+#     pgbouncer-svc:
+#       loadBalancer:
+#         servers:
+#           - address: "pgbouncer:6432"
+#       terminationDelay: 100

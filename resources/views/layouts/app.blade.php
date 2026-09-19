@@ -41,6 +41,15 @@
                         @if($studentNavigation['transportActive'] ?? false)<a href="{{ route('student.transport.applications.index') }}">My booking</a><a href="{{ route('student.payments.index') }}">Bills / payments</a>@endif
                     </div>
                 @endcan
+                @can('halls.view')
+                    <div class="sidebar-group-label">Halls</div>
+                    <a class="nav-item {{ request()->routeIs('halls.*') ? 'is-active' : '' }}" href="{{ route('halls.index') }}"><span class="nav-icon">▤</span><span>Hall booking</span></a>
+                    <div class="nav-subgroup">
+                        @can('halls.book')<a href="{{ route('halls.bookings.create') }}">Request a hall</a>@endcan
+                        <a href="{{ route('halls.rooms.index') }}">Browse rooms</a>
+                        @can('halls.manage')<a href="{{ route('halls.admin.dashboard') }}">Manage halls</a>@endcan
+                    </div>
+                @endcan
                 <a class="nav-item" href="{{ route('notifications.index') }}"><span class="nav-icon">✓</span><span>Requests</span></a>
             </nav>
 

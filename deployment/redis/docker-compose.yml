@@ -1,0 +1,55 @@
+version: '3.8'
+
+# =============================================================================
+# REDIS - Redis + redis-exporter (Supervisor)
+# Internal only (no Traefik route). Exports :9121 for Prometheus.
+#
+# STANDALONE — run this file on its own:
+#   cd redis && docker-compose up -d --build
+#
+# Requires the shared network to exist first (see traefik/docker-compose.yml
+# header). Start this BEFORE booking-app.
+# =============================================================================
+
+services:
+  redis:
+    build:
+      context: ../..
+      dockerfile: deployment/redis/Dockerfile
+    container_name: booking-redis
+    restart: unless-stopped
+    command: /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_EXPORTER_WEB_LISTEN_ADDRESS=:9121
+    volumes:
+      - redis-data:/data
+      - ./redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - ./supervisord.conf:/etc/supervisor/supervisord.conf:ro
+    expose:
+      - "6379"
+      - "9121"
+    networks:
+      - booking-network
+    deploy:
+      resources:
+        limits:
+          memory: 10G
+          cpus: '2'
+        reservations:
+          memory: 4G
+          cpus: '1'
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  booking-network:
+    external: true
+
+volumes:
+  redis-data:
+    driver: local

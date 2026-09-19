@@ -1,0 +1,96 @@
+version: '3.8'
+
+# =============================================================================
+# TRAEFIK - Reverse Proxy, Auto SSL, Dashboard
+# Access: https://traefik.booking.university.com
+#
+# STANDALONE — run this file on its own:
+#   cd traefik && docker-compose up -d
+#
+# Requires BOTH shared networks to exist first (one-time, before starting
+# ANY service in this project):
+#   docker network create booking-network --subnet 172.28.0.0/16
+#   docker network create monitoring-network --subnet 172.29.0.0/16
+# Traefik needs monitoring-network too, not just booking-network — Grafana
+# only lives on monitoring-network, and Traefik can't route to a container
+# on a network it isn't part of.
+#
+# Needs a .env file in this folder (or exported vars) with:
+#   ACME_EMAIL, ACME_CA_SERVER (optional)
+# =============================================================================
+
+services:
+  traefik:
+    image: traefik:v3.0
+    container_name: booking-traefik
+    restart: unless-stopped
+    command:
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.network=booking-network"
+      - "--providers.file=true"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
+      - "--certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+      - "--certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge=true"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+      - "--api.dashboard=true"
+      - "--api.insecure=false"
+      - "--ping=true"
+      - "--ping.entrypoint=web"
+      - "--log.level=INFO"
+      - "--accesslog=true"
+      - "--accesslog.format=json"
+      - "--metrics.prometheus=true"
+      - "--metrics.prometheus.addEntryPointsLabels=true"
+      - "--metrics.prometheus.addRoutersLabels=true"
+      - "--metrics.prometheus.addServicesLabels=true"
+      - "--metrics.prometheus.entrypoint=metrics"
+      - "--entrypoints.metrics.address=:8080"
+    ports:
+      - "80:80"
+      - "443:443"
+    expose:
+      - "8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik-letsencrypt:/letsencrypt
+      - ./traefik.yml:/etc/traefik/dynamic/traefik.yml:ro
+    networks:
+      - booking-network
+      - monitoring-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 128M
+          cpus: '0.1'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:80/ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`traefik.booking.university.com`)"
+      - "traefik.http.routers.dashboard.service=api@internal"
+      - "traefik.http.routers.dashboard.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.dashboard.middlewares=internal-ip@file"
+
+networks:
+  booking-network:
+    external: true
+  monitoring-network:
+    external: true
+
+volumes:
+  traefik-letsencrypt:
+    driver: local

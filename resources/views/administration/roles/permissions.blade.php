@@ -1,0 +1,6 @@
+@extends('layouts.app', ['title' => 'Permissions', 'pageLabel' => 'Administration / Permissions'])
+@section('content')
+@if(session('status'))<div class="alert alert-success">{{ session('status') }}</div>@endif
+<section class="page-heading"><div><div class="eyebrow">Identity and access</div><h1>Permissions</h1><p>Every capability enforced by route middleware, grouped by module prefix. Grants are owned by versioned migrations; the roles screen manages exceptions.</p></div><div class="actions"><a class="btn btn-secondary" href="{{ route('admin.roles.index') }}">Manage roles</a></div></section>
+@foreach($grouped as $group => $permissions)<section class="card"><div class="card-header"><div><h2>{{ $group }}</h2><p>{{ $permissions->count() }} permissions</p></div></div><div class="card-body"><div class="table-wrap"><table class="data-table"><thead><tr><th>Permission</th><th>Granted to</th></tr></thead><tbody>@foreach($permissions as $permission)<tr><td><strong>{{ $permission->name }}</strong></td><td>@forelse($roles->filter(fn ($role) => $role->permissions->contains('name', $permission->name)) as $role)<span class="status-chip open">{{ $role->name }}</span> @empty<span class="empty-state">No roles</span>@endforelse</td></tr>@endforeach</tbody></table></div></div></section>@endforeach
+@endsection

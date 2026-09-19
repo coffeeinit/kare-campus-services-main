@@ -1,0 +1,78 @@
+version: '3.8'
+
+# =============================================================================
+# BOOKING-APP - Octane + Queue Workers + Scheduler (Supervisor)
+# Access: https://booking.university.com
+#
+# STANDALONE — run this file on its own:
+#   cd booking-app && docker-compose up -d --build
+#
+# Requires the shared network to exist first (see traefik/docker-compose.yml
+# header), and requires pgbouncer + redis to already be running and healthy
+# — this service will fail to connect otherwise (it has no automatic
+# depends_on wait across separate compose projects; check their status
+# yourself with `docker-compose -f ../pgbouncer/docker-compose.yml ps` etc.
+# before starting this one).
+#
+# =============================================================================
+
+services:
+  booking-app:
+    build:
+      context: ../..
+      dockerfile: deployment/booking-app/Dockerfile
+    container_name: booking-app
+    restart: unless-stopped
+    command: /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+    volumes:
+      - ../..:/var/www/booking:cached
+      - ./supervisord.conf:/etc/supervisor/supervisord.conf:ro
+      - laravel-storage:/var/www/booking/storage
+      - laravel-bootstrap-cache:/var/www/booking/bootstrap/cache
+      - supervisor-logs:/var/log/supervisor
+    networks:
+      - booking-network
+    deploy:
+      resources:
+        limits:
+          memory: 14G
+          cpus: '10'
+        reservations:
+          memory: 6G
+          cpus: '6'
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8000/up"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.app.rule=Host(`booking.university.com`)"
+      - "traefik.http.routers.app.entrypoints=websecure"
+      - "traefik.http.routers.app.tls.certresolver=letsencrypt"
+      - "traefik.http.services.app.loadbalancer.server.port=8000"
+      - "traefik.http.middlewares.app-ratelimit.ratelimit.average=100"
+      - "traefik.http.middlewares.app-ratelimit.ratelimit.burst=200"
+      - "traefik.http.routers.app.middlewares=app-ratelimit"
+      - "traefik.http.middlewares.app-headers.headers.customrequestheaders.X-Forwarded-Proto=https"
+      - "traefik.http.middlewares.app-headers.headers.customresponseheaders.X-Frame-Options=SAMEORIGIN"
+      - "traefik.http.middlewares.app-headers.headers.customresponseheaders.X-Content-Type-Options=nosniff"
+      - "traefik.http.middlewares.app-headers.headers.customresponseheaders.Referrer-Policy=strict-origin-when-cross-origin"
+      - "traefik.http.middlewares.app-headers.headers.sslredirect=true"
+      - "traefik.http.middlewares.app-headers.headers.stsseconds=31536000"
+      - "traefik.http.middlewares.app-headers.headers.stsincludeSubdomains=true"
+      - "traefik.http.middlewares.app-headers.headers.stspreload=true"
+      - "traefik.http.routers.app.middlewares=app-ratelimit,app-headers"
+
+networks:
+  booking-network:
+    external: true
+
+volumes:
+  laravel-storage:
+    driver: local
+  laravel-bootstrap-cache:
+    driver: local
+  supervisor-logs:
+    driver: local

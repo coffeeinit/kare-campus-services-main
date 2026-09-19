@@ -1,6 +1,6 @@
 # Prometheus Configuration for KARE Campus Services
-# Scrapes: bookingapp, node-exporter, cadvisor, postgres, redis, pgbouncer, nginx
-# Alerting: via Alertmanager (not included - add if needed)
+# Scrapes all exporters on the shared monitoring network
+# Access: https://prometheus.booking.university.com
 
 global:
   scrape_interval: 15s
@@ -25,93 +25,79 @@ scrape_configs:
       - targets: ['localhost:9090']
 
   # ---------------------------------------------------------
-  # Laravel Octane (bookingapp) - via prometheus_client_php
-  # Requires: composer require promphp/prometheus_client_php
-  # Add middleware to expose /metrics endpoint
+  # Laravel Octane (booking-app) - via PrometheusMetrics middleware
+  # Endpoint: /metrics on port 8000
   # ---------------------------------------------------------
-  - job_name: 'bookingapp'
+  - job_name: 'booking-app'
     metrics_path: /metrics
     static_configs:
-      - targets: ['bookingapp:8000']
+      - targets: ['booking-app:8000']
         labels:
-          service: 'bookingapp'
+          service: 'booking-app'
           type: 'http'
 
   # ---------------------------------------------------------
-  # Node Exporter - Host metrics (CPU, RAM, Disk, Network)
+  # Infra Metrics - node-exporter :9100
   # ---------------------------------------------------------
   - job_name: 'node-exporter'
     static_configs:
-      - targets: ['node-exporter:9100']
+      - targets: ['infra-metrics:9100']
         labels:
           service: 'node-exporter'
           type: 'host'
 
   # ---------------------------------------------------------
-  # cAdvisor - Container metrics
+  # cAdvisor - container metrics :8080
   # ---------------------------------------------------------
   - job_name: 'cadvisor'
     static_configs:
-      - targets: ['cadvisor:8080']
+      - targets: ['infra-metrics:8080']
         labels:
           service: 'cadvisor'
           type: 'container'
 
   # ---------------------------------------------------------
-  # PostgreSQL - via postgres_exporter
-  # Add: --collector.database, --collector.pg_stat_statements, etc.
+  # PostgreSQL - postgres_exporter :9187
   # ---------------------------------------------------------
   - job_name: 'postgres'
     static_configs:
-      - targets: ['postgres:5432']
+      - targets: ['postgres:9187']
         labels:
           service: 'postgres'
           type: 'database'
-    # Note: Requires postgres_exporter sidecar or use pg_stat_statements directly
 
   # ---------------------------------------------------------
-  # Redis - via redis_exporter
+  # Redis - redis_exporter :9121
   # ---------------------------------------------------------
   - job_name: 'redis'
     static_configs:
-      - targets: ['redis:6379']
+      - targets: ['redis:9121']
         labels:
           service: 'redis'
           type: 'cache'
 
   # ---------------------------------------------------------
-  # PgBouncer - Connection pool metrics
+  # PgBouncer - pgbouncer_exporter :9127
   # ---------------------------------------------------------
   - job_name: 'pgbouncer'
     static_configs:
-      - targets: ['pgbouncer:6432']
+      - targets: ['pgbouncer:9127']
         labels:
           service: 'pgbouncer'
           type: 'pooler'
 
   # ---------------------------------------------------------
-  # Nginx - via nginx-prometheus-exporter
-  # Requires nginx with stub_status module
+  # Traefik - built-in metrics :8080
   # ---------------------------------------------------------
-  - job_name: 'nginx'
+  - job_name: 'traefik'
     static_configs:
-      - targets: ['nginx:80']
+      - targets: ['traefik:8080']
         labels:
-          service: 'nginx'
+          service: 'traefik'
           type: 'proxy'
 
   # ---------------------------------------------------------
-  # Umami Analytics - Application metrics
-  # ---------------------------------------------------------
-  - job_name: 'umami'
-    static_configs:
-      - targets: ['umami:3000']
-        labels:
-          service: 'umami'
-          type: 'analytics'
-
-  # ---------------------------------------------------------
-  # Grafana - Self-monitoring
+  # Grafana - self-monitoring :3000
   # ---------------------------------------------------------
   - job_name: 'grafana'
     static_configs:

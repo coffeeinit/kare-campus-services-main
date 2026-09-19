@@ -1,0 +1,39 @@
+version: '3.8'
+
+# =============================================================================
+# ROOT COMPOSE FILE — includes all 8 service compose files.
+#
+# This file does NOT fix the startup-order problem by itself: Compose's
+# `include` merges projects for `up`/`down`/`ps` convenience, but it does not
+# add cross-project `depends_on` or health-gating — Compose still starts
+# everything in whatever order it likes. For a correctly-ordered first boot,
+# use ./start.sh, which calls this file stage by stage and waits for health
+# checks in between.
+#
+# Requires Docker Compose v2.20+ (for `include:`). Check with:
+#   docker compose version
+#
+# What this file IS useful for once everything is already up and healthy:
+#   docker compose ps                    # see all 8 services at once
+#   docker compose logs -f booking-app   # logs for any one service
+#   docker compose down                  # stop everything (see start.sh for
+#                                         # why this is a blunt instrument —
+#                                         # prefer per-service down when you
+#                                         # only mean to touch one service)
+#
+# Still requires the one-time setup from README.md before first use:
+#   docker network create booking-network --subnet 172.28.0.0/16
+#   docker network create monitoring-network --subnet 172.29.0.0/16
+#   + the .env / booking.toml files copied and filled in per service
+#   + the traefik-letsencrypt acme.json bootstrap (see README / start.sh)
+# =============================================================================
+
+include:
+  - postgres/docker-compose.yml
+  - redis/docker-compose.yml
+  - pgbouncer/docker-compose.yml
+  - booking-app/docker-compose.yml
+  - traefik/docker-compose.yml
+  - prometheus/docker-compose.yml
+  - grafana/docker-compose.yml
+  - infra-metrics/docker-compose.yml

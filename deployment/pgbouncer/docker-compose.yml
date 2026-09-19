@@ -1,0 +1,57 @@
+version: '3.8'
+
+# =============================================================================
+# PGBOUNCER - PgBouncer + pgbouncer-exporter (Supervisor)
+# Internal only (no Traefik route). Exports :9127 for Prometheus.
+#
+# STANDALONE — run this file on its own:
+#   cd pgbouncer && docker-compose up -d --build
+#
+# Requires the shared network to exist first (see traefik/docker-compose.yml
+# header), and requires postgres to already be running and healthy — start
+# postgres first, check `docker-compose -f ../postgres/docker-compose.yml ps`
+# shows it healthy, then start this.
+# =============================================================================
+
+services:
+  pgbouncer:
+    build:
+      context: ../..
+      dockerfile: deployment/pgbouncer/Dockerfile
+    container_name: booking-pgbouncer
+    restart: unless-stopped
+    command: /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+    environment:
+      - DATABASES_HOST=postgres
+      - DATABASES_PORT=5432
+      - DATABASES_DBNAME=kare_campus
+      - DATABASES_USER=kare_app
+      - DATABASES_PASSWORD=${POSTGRES_PASSWORD}
+      - POOL_MODE=transaction
+      - MAX_CLIENT_CONN=1000
+      - DEFAULT_POOL_SIZE=50
+      - RESERVE_POOL_SIZE=10
+      - ADMIN_USERS=postgres
+      - STATS_USERS=postgres
+      - LOG_CONNECTIONS=1
+      - LOG_DISCONNECTIONS=1
+      - LOG_POOLER_ERRORS=1
+      - PGBOUNCER_DSN=postgresql://kare_app:${POSTGRES_PASSWORD}@localhost:6432/kare_campus
+      - WEB_LISTEN_ADDRESS=:9127
+    volumes:
+      - ./supervisord.conf:/etc/supervisor/supervisord.conf:ro
+    expose:
+      - "6432"
+      - "9127"
+    networks:
+      - booking-network
+    healthcheck:
+      test: ["CMD", "pg_isready", "-p", "6432", "-U", "kare_app", "-d", "kare_campus"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+networks:
+  booking-network:
+    external: true

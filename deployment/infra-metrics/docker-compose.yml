@@ -1,0 +1,47 @@
+version: '3.8'
+
+# =============================================================================
+# INFRA-METRICS - node-exporter + cadvisor (Supervisor)
+# Internal only (no Traefik route). Exports :9100 (node), :8080 (cadvisor).
+#
+# STANDALONE — run this file on its own:
+#   cd infra-metrics && docker-compose up -d --build
+#
+# Requires monitoring-network to exist first (see prometheus/docker-compose.yml
+# header).
+# =============================================================================
+
+services:
+  infra-metrics:
+    build:
+      context: ../..
+      dockerfile: deployment/infra-metrics/Dockerfile
+    container_name: booking-infra-metrics
+    restart: unless-stopped
+    command: /usr/bin/supervisord -c /etc/supervisor/supervisord.conf
+    volumes:
+      - /:/host:ro,rslave
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+      - ./supervisord.conf:/etc/supervisor/supervisord.conf:ro
+    expose:
+      - "9100"
+      - "8080"
+    networks:
+      - monitoring-network
+    pid: host
+    privileged: true
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: '0.75'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+
+networks:
+  monitoring-network:
+    external: true

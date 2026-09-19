@@ -1,505 +1,304 @@
-# KARE Campus Services — Production Deployment Guide
+# KARE Campus Services - Docker Deployment
 
-**Target:** `booking.university.com`  
-**Stack:** Laravel 13 + **Octane (Swoole)** + PostgreSQL + PgBouncer + Nginx  
-**Config:** **TOML** (`/etc/booking/booking.toml`) — no `.env` in repo  
-**Service name:** **`bookingapp`** (generic — run multiple Laravel apps on one box)  
-**Hardware:** 256 GB RAM, 15 TB NVMe SSD, Ubuntu 22.04/24.04 LTS
+Each service has its own **standalone** `docker-compose.yml` in its own folder.
+There is no root compose file and no start script — you run each service
+folder independently with plain `docker-compose` commands.
 
----
+## Architecture
 
-## Architecture Overview
+```mermaid
+flowchart TB
+    subgraph internet["Internet"]
+        user["User / Browser"]
+    end
 
+    subgraph booking_net["booking-network"]
+        traefik["Traefik\n:80 / :443\nreverse proxy + auto-SSL"]
+        app["booking-app\n:8000\nOctane + Queue + Scheduler"]
+        pgbouncer["pgbouncer\n:6432\nconnection pooler"]
+        postgres["postgres\n:5432 / :9187\n+ postgres-exporter"]
+        redis["redis\n:6379 / :9121\n+ redis-exporter"]
+    end
+
+    subgraph monitoring_net["monitoring-network"]
+        prometheus["prometheus\n:9090\nscrapes all services"]
+        grafana["grafana\n:3000\ndashboards"]
+        infra["infra-metrics\n:9100 / :8080\nnode-exporter + cadvisor"]
+    end
+
+    user -->|"HTTPS"| traefik
+    traefik -->|routes to| app
+    traefik -.->|routes to, dashboard| grafana
+    traefik -.->|routes to, dashboard| prometheus
+
+    app -->|"SQL via pool"| pgbouncer
+    pgbouncer -->|"SQL"| postgres
+    app -->|"cache / queue / sessions"| redis
+
+    prometheus -->|scrapes :8000/metrics| app
+    prometheus -->|scrapes :9187| postgres
+    prometheus -->|scrapes :9121| redis
+    prometheus -->|scrapes :9127| pgbouncer
+    prometheus -->|scrapes :8080| traefik
+    prometheus -->|scrapes :9100 :8080| infra
+    grafana -->|queries| prometheus
+
+    style traefik fill:#3b82f6,color:#fff
+    style app fill:#f97316,color:#fff
+    style postgres fill:#336791,color:#fff
+    style redis fill:#dc2626,color:#fff
+    style pgbouncer fill:#336791,color:#fff
+    style prometheus fill:#e6522c,color:#fff
+    style grafana fill:#f46800,color:#fff
+    style infra fill:#6b7280,color:#fff
 ```
-                    ┌─────────────────────────────────────┐
-                    │           Nginx (80/443)            │
-                    │  TLS, Rate Limit, Static Files      │
-                    └──────────────┬──────────────────────┘
-                                   │
-                    ┌──────────────▼──────────────────────┐
-                    │      bookingapp (Octane/Swoole)     │
-                    │         Port 8000                   │
-                    │  systemd: bookingapp.service        │
-                    └──────────────┬──────────────────────┘
-                                   │
-              ┌────────────────────┼────────────────────┐
-              ▼                    ▼                    ▼
-    ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐
-    │ bookingapp-     │  │ bookingapp-     │  │ bookingapp-     │
-    │ queue.service   │  │ scheduler.service│  │ (future apps)   │
-    │ Port N/A        │  │ Port N/A        │  │ feeapp:8001     │
-    └─────────────────┘  └─────────────────┘  └─────────────────┘
-              │                    │
-              ▼                    ▼
-    ┌─────────────────────────────────────┐
-    │        PgBouncer (6432)             │
-    │   Transaction Pooling Mode          │
-    └──────────────┬──────────────────────┘
-                   │
-                   ▼
-    ┌─────────────────────────────────────┐
-    │      PostgreSQL 16 (5432)           │
-    │       kare_campus DB                │
-    └─────────────────────────────────────┘
+
+**Two networks, because two different concerns share them:**
+- `booking-network` — the app's live request path (Traefik → app → pgbouncer → postgres, and app → redis). Anything on this network can serve real user traffic.
+- `monitoring-network` — metrics/dashboards only. Prometheus sits on **both** networks (it needs to reach booking-network to scrape the app/DB/cache, and monitoring-network to be reachable by Grafana). Traefik also sits on both, purely so it can route to Grafana's and Prometheus's dashboards.
+
+**Solid arrows** = data/traffic flow. **Dotted arrows** = not part of the live
+app path (Traefik's dashboard-only routing) or currently non-functional
+(see note).
+
+Traefik exposes Prometheus metrics on its own `:8080` entrypoint (separate
+from `:80`/`:443` so metrics scraping never shares a path with real user
+traffic), reachable internally by Prometheus over `monitoring-network`.
+
+## Start order at a glance
+
+```mermaid
+flowchart LR
+    A["1. postgres\n+ redis"] --> B["2. pgbouncer"]
+    B --> C["3. booking-app"]
+    C --> D["4. traefik"]
+    D --> E["5. prometheus\n+ grafana\n+ infra-metrics"]
+
+    style A fill:#336791,color:#fff
+    style B fill:#336791,color:#fff
+    style C fill:#f97316,color:#fff
+    style D fill:#3b82f6,color:#fff
+    style E fill:#e6522c,color:#fff
 ```
 
-**Each Laravel app = one `bookingapp`-style systemd unit on its own port.**  
-Nginx has one `upstream` block per app.
+Each stage must be healthy before starting the next — `depends_on` doesn't
+work across separate compose projects, so this order used to be enforced by
+you, not Docker. **`./start.sh` now enforces it for you** — see "Starting
+everything" below. The manual step-by-step commands are still documented
+further down for troubleshooting or partial restarts.
 
----
+A root `docker-compose.yml` (using Compose's `include:`, requires Compose
+v2.20+) is also provided so `docker compose ps` / `docker compose logs -f
+<service>` work across all 8 services from one place — but it does **not**
+replace `start.sh` for first boot, since `include` doesn't add cross-project
+ordering either.
 
-## 1. Server Preparation
+## Starting everything
 
 ```bash
-# Update & install base packages
-apt update && apt upgrade -y
-apt install -y \
-    nginx \
-    postgresql-16 \
-    postgresql-client-16 \
-    php8.3 \
-    php8.3-cli \
-    php8.3-fpm \
-    php8.3-pgsql \
-    php8.3-xml \
-    php8.3-mbstring \
-    php8.3-curl \
-    php8.3-zip \
-    php8.3-gd \
-    php8.3-intl \
-    php8.3-bcmath \
-    php8.3-swoole \
-    certbot \
-    python3-certbot-nginx \
-    git \
-    unzip \
-    supervisor \
-    htop \
-    iotop \
-    nethogs
-
-# Install Composer
-curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
-
-# Install Node.js (for Vite build)
-curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
-apt install -y nodejs
-npm install -g pnpm
+./start.sh
 ```
 
----
-
-## 2. PostgreSQL Setup
+Runs every stage below in order, waiting for each service's healthcheck
+before starting the next, and bootstraps the networks + acme.json along the
+way. Safe to re-run. To resume from a specific stage (e.g. after fixing a
+`.env` file mid-boot):
 
 ```bash
-sudo -u postgres psql <<'SQL'
-CREATE DATABASE kare_campus;
-CREATE USER kare_app WITH ENCRYPTED PASSWORD 'CHANGE_THIS_STRONG_PASSWORD';
-GRANT ALL PRIVILEGES ON DATABASE kare_campus TO kare_app;
-ALTER USER kare_app CREATEDB;
-\c kare_campus
-GRANT ALL ON SCHEMA public TO kare_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO kare_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO kare_app;
-SQL
-
-# Enable extensions
-sudo -u postgres psql -d kare_campus -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;"
-sudo -u postgres psql -d kare_campus -c "CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\";"
-
-# Apply optimization (from deployment/postgres/optimize.sql)
-sudo -u postgres psql -d kare_campus -f /var/www/booking/deployment/postgres/optimize.sql
+./start.sh --from pgbouncer   # stages: networks, acme, data, pgbouncer, app, traefik, monitoring
 ```
 
-**Configure PostgreSQL for 256GB RAM** (`/etc/postgresql/16/main/postgresql.conf`):
+## One-time setup (before starting ANY service)
 
-```ini
-shared_buffers = 64GB
-effective_cache_size = 192GB
-maintenance_work_mem = 2GB
-work_mem = 256MB
-max_parallel_workers_per_gather = 4
-max_worker_processes = 16
-max_parallel_workers = 16
-wal_buffers = 16MB
-checkpoint_completion_target = 0.9
-random_page_cost = 1.1
-effective_io_concurrency = 200
-default_statistics_target = 100
-log_min_duration_statement = 1000
-log_line_prefix = '%t [%p]: [%l-1] user=%u,db=%d,app=%a,client=%h '
-track_io_timing = on
-track_functions = pl
-autovacuum_max_workers = 4
-autovacuum_naptime = 30s
-```
+The services still need to reach each other by name (the app needs to reach
+Postgres, Traefik needs to reach the app, etc.), so two Docker networks must
+exist first — created once, outside any compose file:
 
 ```bash
-systemctl restart postgresql
-systemctl enable postgresql
+docker network create booking-network --subnet 172.28.0.0/16
+docker network create monitoring-network --subnet 172.29.0.0/16
 ```
 
----
-
-## 3. PgBouncer (Required for Octane)
+## Config files to copy per service
 
 ```bash
-apt install -y pgbouncer
-
-# /etc/pgbouncer/pgbouncer.ini
-cat > /etc/pgbouncer/pgbouncer.ini <<'EOF'
-[databases]
-kare_campus = host=127.0.0.1 port=5432 dbname=kare_campus user=kare_app password=CHANGE_THIS_STRONG_PASSWORD
-
-[pgbouncer]
-pool_mode = transaction
-listen_addr = 127.0.0.1
-listen_port = 6432
-auth_type = md5
-auth_file = /etc/pgbouncer/userlist.txt
-admin_users = postgres
-stats_users = postgres
-
-max_client_conn = 1000
-default_pool_size = 50
-reserve_pool_size = 10
-reserve_pool_timeout = 5
-
-log_connections = 1
-log_disconnections = 1
-log_pooler_errors = 1
-EOF
-
-# /etc/pgbouncer/userlist.txt
-echo '"kare_app" "md5'$(printf "kare_appCHANGE_THIS_STRONG_PASSWORD" | md5sum | awk '{print $1}')'"' > /etc/pgbouncer/userlist.txt
-
-systemctl restart pgbouncer
-systemctl enable pgbouncer
+cp postgres/.env.example postgres/.env               # edit: POSTGRES_PASSWORD
+cp redis/.env.example redis/.env                     # edit: REDIS_PASSWORD
+cp pgbouncer/.env.example pgbouncer/.env              # edit: POSTGRES_PASSWORD (must match postgres/.env)
+cp traefik/.env.example traefik/.env                  # edit: ACME_EMAIL
+cp grafana/.env.example grafana/.env                  # edit: GRAFANA_PASSWORD
+cp booking-app/booking.toml.example booking-app/booking.toml   # edit: passwords, must match .env files above
 ```
 
----
+⚠️ `POSTGRES_PASSWORD` must be identical in `postgres/.env`, `pgbouncer/.env`,
+and `booking-app/booking.toml`'s `[database].password`. `REDIS_PASSWORD` must
+match between `redis/.env` and `booking.toml`'s `[redis].password`. Nothing
+enforces this automatically across separate files — mismatches fail silently
+at connection time, not at startup.
 
-## 4. Application Deployment
+## Manual start order (fallback — prefer `./start.sh`)
+
+Since each service is a separate compose project, `depends_on` doesn't work
+across them — you must start services in an order where what each one needs
+is already up and healthy:
 
 ```bash
-# Create app user & directories
-useradd -r -s /bin/bash -d /var/www/booking www-data
-mkdir -p /var/www/booking
-chown -R www-data:www-data /var/www/booking
+# 1. Data layer first
+cd postgres && docker-compose up -d --build && cd ..
+cd redis && docker-compose up -d --build && cd ..
 
-# Clone repository (as www-data)
-sudo -u www-data git clone https://github.com/your-org/kare-campus-services.git /var/www/booking
-cd /var/www/booking
+# 2. Wait for postgres to report healthy, then:
+cd pgbouncer && docker-compose up -d --build && cd ..
 
-# Install PHP dependencies
-sudo -u www-data composer install --no-dev --optimize-autoloader --no-interaction
+# 3. The app (needs pgbouncer + redis already healthy)
+cd booking-app && docker-compose up -d --build && cd ..
 
-# Install JS dependencies & build assets
-sudo -u www-data pnpm install --frozen-lockfile
-sudo -u www-data pnpm run build
+# 4. Reverse proxy (routes to booking-app)
+# Traefik refuses to start unless acme.json exists with 600 permissions —
+# bootstrap it once before first start (the traefik-letsencrypt volume is
+# created automatically by docker-compose the first time you reference it,
+# but starts empty):
+docker volume create traefik_traefik-letsencrypt
+docker run --rm -v traefik_traefik-letsencrypt:/letsencrypt alpine sh -c \
+    'touch /letsencrypt/acme.json && chmod 600 /letsencrypt/acme.json'
+cd traefik && docker-compose up -d && cd ..
+
+# 5. Monitoring (order between these two doesn't matter)
+cd prometheus && docker-compose up -d && cd ..
+cd grafana && docker-compose up -d && cd ..
+cd infra-metrics && docker-compose up -d --build && cd ..
 ```
 
----
-
-## 5. TOML Configuration (Replaces .env)
-
-**No `.env` file in the repo.** Laravel loads from `/etc/booking/booking.toml` via `bootstrap/load-toml-env.php`.
-
+Check a service is healthy before moving to the next:
 ```bash
-# Create secure config directory (root only)
-mkdir -p /etc/booking
-chmod 700 /etc/booking
-
-# Copy example and edit
-cp /var/www/booking/deployment/config/booking.toml.example /etc/booking/booking.toml
-# Edit /etc/booking/booking.toml with your values (see below)
-
-chmod 600 /etc/booking/booking.toml
-chown root:root /etc/booking/booking.toml
+docker-compose -f postgres/docker-compose.yml ps
 ```
 
-**Required edits in `/etc/booking/booking.toml`:**
+## Services (8 containers, 8 independent compose files)
 
-| Section | Keys to Change |
-|---------|----------------|
-| `[app]` | `key = "base64:..."` (generate below) |
-| `[database]` | `password = "..."` |
-| `[mail]` | `host`, `port`, `username`, `password`, `from_address` |
-| `[integrations.*]` | Fill when contracts are ready |
+| Folder | Port | Description | Depends on (must be up first) |
+|---|---|---|---|
+| `postgres/` | 5432/9187 | PostgreSQL + postgres-exporter | — |
+| `redis/` | 6379/9121 | Redis + redis-exporter | — |
+| `pgbouncer/` | 6432/9127 | PgBouncer + exporter | postgres |
+| `booking-app/` | 8000 | Laravel Octane + Queue + Scheduler | pgbouncer, redis |
+| `traefik/` | 80/443 | Reverse proxy, auto-SSL, dashboard | booking-app (to route to it) |
+| `prometheus/` | 9090 | Metrics collection | scrapes all of the above |
+| `grafana/` | 3000 | Dashboards | prometheus |
+| `infra-metrics/` | 9100/8080 | node-exporter + cadvisor | — |
 
-**Generate APP_KEY:**
+## Stopping / restarting a single service
 
+Since each is independent, manage them one at a time:
 ```bash
-cd /var/www/booking
-sudo -u www-data php artisan key:generate --ansi
-# Copy output to booking.toml: key = "base64:YOUR_GENERATED_KEY"
+cd booking-app && docker-compose down
+cd booking-app && docker-compose restart
+cd booking-app && docker-compose logs -f --tail=100
 ```
 
----
+Stopping `postgres` or `redis` this way does NOT remove their data — it's on
+named volumes (`postgres-data`, `redis-data`) local to that service's compose
+project, untouched until you `docker-compose down -v`.
 
-## 6. Database Migration & Seed
+## TOML Configuration
 
-```bash
-cd /var/www/booking
+The application uses **TOML as primary config** (`booking-app/booking.toml`),
+loaded via `bootstrap/load-toml-env.php`.
 
-# Run migrations
-sudo -u www-data php artisan migrate:fresh --force
+### Key mappings:
+```toml
+[app]
+url = "https://booking.university.com"      -> APP_URL
+debug = false                                -> APP_DEBUG
 
-# RBAC is created by migrations (RolesAndPermissionsSeeder is empty)
-sudo -u www-data php artisan db:seed --class=RolesAndPermissionsSeeder --force
+[database]
+host = "127.0.0.1"                          -> DB_HOST
+port = 6432                                  -> DB_PORT
+database = "kare_campus"                    -> DB_DATABASE
+username = "kare_app"                       -> DB_USERNAME
+password = "..."                            -> DB_PASSWORD
 
-# Optional: Local demo data (REMOVE IN PROD)
-# sudo -u www-data php artisan db:seed --class=HostelLocalDataSeeder --force
-
-# Verify schema & RBAC
-sudo -u www-data php scripts/verify_hostel_schema.php
-sudo -u www-data php scripts/verify_hostel_rbac.php
+[redis]
+host = "127.0.0.1"                          -> REDIS_HOST
+password = "..."                            -> REDIS_PASSWORD
+port = 6379                                  -> REDIS_PORT
 ```
 
----
+### Priority: Environment variables > TOML > Laravel defaults
+- Docker env vars override TOML
+- `ENV_TOML_PATH` (set per-container in each service's own compose file)
+  points to `/etc/booking/booking.toml`
 
-## 7. Nginx Setup
+## Monitoring
 
-```bash
-# Copy config
-cp /var/www/booking/deployment/nginx/booking.university.com.conf /etc/nginx/sites-available/
-ln -sf /etc/nginx/sites-available/booking.university.com.conf /etc/nginx/sites-enabled/
-rm -f /etc/nginx/sites-enabled/default
+- **Metrics endpoint**: `https://booking.university.com/metrics` (Prometheus format)
+- **Prometheus**: `https://prometheus.booking.university.com`
+- **Grafana**: `https://grafana.booking.university.com` (admin / GRAFANA_PASSWORD)
+- **Traefik Dashboard**: `https://traefik.booking.university.com`
 
-# Add rate limit zones to nginx.conf http{} block
-# (Edit /etc/nginx/nginx.conf and add inside http { ... })
-cat >> /etc/nginx/nginx.conf <<'EOF'
-
-# Rate limiting zones (add inside http { })
-limit_req_zone $binary_remote_addr zone=api_limit:10m rate=100r/s;
-limit_req_zone $binary_remote_addr zone=login_limit:10m rate=5r/m;
-limit_req_zone $binary_remote_addr zone=payment_limit:10m rate=30r/m;
-limit_conn_zone $binary_remote_addr zone=conn_limit:10m;
-EOF
-
-# Test & reload
-nginx -t && systemctl reload nginx
-systemctl enable nginx
-```
-
-**Get SSL certificate:**
-
-```bash
-certbot --nginx -d booking.university.com --email admin@university.com --agree-tos --no-eff-email
-# Auto-renewal is enabled by default via systemd timer
-systemctl status certbot.timer
-```
-
----
-
-## 8. Systemd Services (3 units)
-
-```bash
-# Copy unit files
-cp /var/www/booking/deployment/systemd/*.service /etc/systemd/system/
-
-# Reload & enable
-systemctl daemon-reload
-systemctl enable bookingapp laravel-queue laravel-scheduler
-systemctl start bookingapp laravel-queue laravel-scheduler
-
-# Check status
-systemctl status bookingapp laravel-queue laravel-scheduler
-journalctl -u bookingapp -f
-```
-
-### Service Details
-
-| Unit | Purpose | Port | Logs |
-|------|---------|------|------|
-| **bookingapp.service** | HTTP server (Octane/Swoole) | 8000 | `journalctl -u bookingapp -f` |
-| **laravel-queue.service** | Queue workers (payments, notifications, outbox, backups) | — | `journalctl -u laravel-queue -f` |
-| **laravel-scheduler.service** | Cron (nightly fee commands) | — | `journalctl -u laravel-scheduler -f` |
-
-**All three read config from `ENV_TOML_PATH=/etc/booking/booking.toml`** (set in each unit file).
-
----
-
-## 9. Adding a Second Laravel App (e.g., `feeapp`)
-
-```bash
-# 1. New directory
-mkdir -p /var/www/feeapp
-chown -R www-data:www-data /var/www/feeapp
-sudo -u www-data git clone ... /var/www/feeapp
-
-# 2. New TOML config
-cp /var/www/booking/deployment/config/booking.toml.example /etc/booking/feeapp.toml
-# Edit feeapp.toml with different DB, port 8001, etc.
-chmod 600 /etc/booking/feeapp.toml
-
-# 3. New systemd unit (copy & modify)
-cp /etc/systemd/system/bookingapp.service /etc/systemd/system/feeapp.service
-# Edit feeapp.service:
-#   WorkingDirectory=/var/www/feeapp
-#   Environment="ENV_TOML_PATH=/etc/booking/feeapp.toml"
-#   --port=8001
-
-# 4. New nginx upstream + server block
-#   upstream feeapp_backend { server 127.0.0.1:8001; }
-#   server { ... proxy_pass http://feeapp_backend; }
-
-# 5. Enable
-systemctl daemon-reload
-systemctl enable feeapp laravel-queue@feeapp laravel-scheduler@feeapp
-systemctl start feeapp laravel-queue@feeapp laravel-scheduler@feeapp
-```
-
----
-
-## 10. Laravel Config Caching (Production)
-
-```bash
-cd /var/www/booking
-sudo -u www-data php artisan config:cache
-sudo -u www-data php artisan route:cache
-sudo -u www-data php artisan view:cache
-sudo -u www-data php artisan event:cache
-sudo -u www-data php artisan optimize
-```
-
----
-
-## 11. Telescope & Pulse (Internal Access Only)
-
-```bash
-cd /var/www/booking
-sudo -u www-data php artisan telescope:install
-sudo -u www-data php artisan telescope:publish
-sudo -u www-data php artisan migrate --force
-
-sudo -u www-data php artisan pulse:install
-sudo -u www-data php artisan migrate --force
-
-# Restrict access in app/Providers/TelescopeServiceProvider.php:
-# Gate::define('viewTelescope', fn ($user) => in_array($user->email, ['admin@university.com']));
-# Same for PulseServiceProvider
-```
-
-**Access:** `https://booking.university.com/telescope` and `/pulse` (nginx allows only internal IPs)
-
----
-
-## 12. Backup (spatie/laravel-backup)
-
-```bash
-# Configure in config/backup.php (uses local disk to /var/www/booking/storage/app/backups)
-# Schedule in routes/console.php:
-# $schedule->command('backup:run')->dailyAt('04:00');
-
-# Test backup
-cd /var/www/booking && sudo -u www-data php artisan backup:run --only-db
-```
-
----
-
-## 13. Monitoring & Health Checks
-
-```bash
-# Laravel Health (spatie/laravel-health)
-cd /var/www/booking && sudo -u www-data php artisan health
-
-# Add to scheduler for alerts:
-# $schedule->command('health:check')->everyFiveMinutes()->onFailure(function () { /* alert */ });
-
-# Logs
-journalctl -u bookingapp -f
-journalctl -u laravel-queue -f
-journalctl -u laravel-scheduler -f
-tail -f /var/log/nginx/booking.university.com.access.log
-tail -f /var/log/nginx/booking.university.com.error.log
-```
-
----
-
-## 14. Daily Operations
-
-| Task | Command |
-|------|---------|
-| Deploy new code | `cd /var/www/booking && sudo -u www-data git pull && sudo -u www-data composer install --no-dev -o && sudo -u www-data pnpm run build && sudo -u www-data php artisan migrate --force && sudo -u www-data php artisan optimize && systemctl reload bookingapp` |
-| Clear caches | `sudo -u www-data php artisan optimize:clear` |
-| Run tests | `sudo -u www-data php artisan test` |
-| Queue status | `sudo -u www-data php artisan queue:monitor` |
-| Failed jobs | `sudo -u www-data php artisan queue:failed` / `queue:retry all` |
-| Scheduler list | `sudo -u www-data php artisan schedule:list` |
-| DB size | `sudo -u postgres psql -d kare_campus -c "\dt+"` |
-| Reload config | Edit `/etc/booking/booking.toml` → `systemctl reload bookingapp laravel-queue laravel-scheduler` |
-
----
-
-## 15. Security Checklist
-
-- [ ] **TOML config** at `/etc/booking/booking.toml` (root:600), **not in repo**
-- [ ] Nginx blocks `.env`, `.git`, `storage/`, `vendor/`, `bootstrap/cache/`
-- [ ] Rate limits on login, payment callbacks, API
-- [ ] TLS 1.2+ only, HSTS, secure headers
-- [ ] Telescope/Pulse/Health restricted to internal IPs
-- [ ] `APP_DEBUG=false` in production
-- [ ] `SESSION_SECURE_COOKIE=true`, `SESSION_ENCRYPT=true`
-- [ ] PostgreSQL `kare_app` user has minimal privileges (no superuser)
-- [ ] PgBouncer in transaction pooling mode
-- [ ] Backups encrypted & off-site (configure S3 in `backup.php`)
-- [ ] `spatie/laravel-honeypot` enabled on forms
-- [ ] `spatie/laravel-csp` configured (nonce-based)
-- [ ] Regular `composer audit` / `npm audit`
-
----
-
-## 16. Scaling (when needed)
-
-| Component | Scale Strategy |
-|-----------|----------------|
-| **bookingapp (Octane)** | Increase `--workers`, add more servers to nginx `upstream bookingapp_backend` |
-| **Queue** | Run multiple `laravel-queue@1`, `laravel-queue@2` systemd units |
-| **PostgreSQL** | Read replica for reports, pgbouncer pool size |
-| **Static assets** | CDN (Cloudflare) in front of nginx |
-| **Sessions/Cache** | Redis cluster (when DB cache becomes bottleneck) |
-
----
-
-## 17. Quick Reference
-
-| Service | Port | Purpose |
-|---------|------|---------|
-| Nginx | 80/443 | HTTPS termination, rate limiting, static files |
-| **bookingapp (Octane)** | **8000** | Application HTTP server |
-| PgBouncer | 6432 | PostgreSQL connection pooler |
-| PostgreSQL | 5432 | Primary database |
-| Telescope | `/telescope` | Request/queue/debug UI (internal only) |
-| Pulse | `/pulse` | Production metrics (internal only) |
-| Health | `/up` | Load balancer health check (internal only) |
-
----
-
-## Files in This Repo
+## File Structure
 
 ```
 deployment/
-├── config/
-│   └── booking.toml.example          # Copy to /etc/booking/booking.toml
-├── nginx/
-│   └── booking.university.com.conf   # Nginx config (upstream = bookingapp_backend)
-├── systemd/
-│   ├── bookingapp.service            # HTTP server (Octane) — RENAMED from octane.service
-│   ├── laravel-queue.service         # Queue workers
-│   └── laravel-scheduler.service     # Cron jobs
+├── README.md
+├── traefik/
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   └── traefik.yml
+├── booking-app/
+│   ├── docker-compose.yml
+│   ├── Dockerfile
+│   ├── entrypoint.sh
+│   ├── supervisord.conf
+│   └── booking.toml.example
 ├── postgres/
-│   └── optimize.sql                  # Indexes, materialized views, tuning
-├── README.md                         # This file
-bootstrap/
-└── load-toml-env.php                 # TOML env loader (loaded in bootstrap/app.php)
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── postgresql.conf
+│   ├── init-extensions.sql
+│   ├── queries.yaml
+│   └── supervisord.conf
+├── redis/
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── redis.conf
+│   └── supervisord.conf
+├── pgbouncer/
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   ├── Dockerfile
+│   └── supervisord.conf
+├── prometheus/
+│   ├── docker-compose.yml
+│   ├── prometheus.yml
+│   └── queries.yaml
+├── grafana/
+│   ├── docker-compose.yml
+│   ├── .env.example
+│   ├── datasources.yml
+│   ├── dashboards.yml
+│   └── dashboards/           # add your own dashboard JSON here
+└── infra-metrics/
+    ├── docker-compose.yml
+    ├── Dockerfile
+    └── supervisord.conf
 ```
 
----
+## Production Notes
 
-## Support
-
-1. **Check Telescope** (`/telescope`) — exceptions, slow queries, failed jobs, gates
-2. **Check Pulse** (`/pulse`) — aggregated metrics, slow endpoints, queue throughput
-3. **Logs**: `journalctl -u bookingapp -f` / `journalctl -u laravel-queue -f`
-4. **Health**: `php artisan health` / `curl https://booking.university.com/up`
+1. **Domains**: Update `booking.university.com` and its subdomains across
+   every service's `docker-compose.yml` labels and in `booking.toml`.
+2. **Let's Encrypt**: Traefik auto-provisions certs into its own
+   `traefik-letsencrypt` volume. Set a real `ACME_EMAIL` in `traefik/.env`.
+3. **Resources**: Adjust `deploy.resources` limits per service, per your
+   server's actual specs — `postgres/docker-compose.yml` currently assumes
+   a high-RAM server (32GB+).
+4. **Backups**: Mount the `postgres-data` volume (owned by
+   `postgres/docker-compose.yml`) to external storage.
+5. **Secrets**: Never commit any `.env` or `booking-app/booking.toml` with
+   real passwords.
+6. **Networks are NOT managed by any compose file** — if you ever run
+   `docker network rm booking-network`, every service silently stops being
+   able to reach every other service until you recreate it and restart them.

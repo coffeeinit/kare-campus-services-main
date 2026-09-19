@@ -53,6 +53,7 @@ use App\Http\Controllers\Finance\SharedReceiptController;
 
 // ---- Administration Module Controllers ----
 use App\Http\Controllers\Administration\IdentityAdministrationController;
+use App\Http\Controllers\Administration\RoleAdministrationController;
 use App\Http\Controllers\Administration\SuperAdminDashboardController;
 
 // ---- NEW: Hall (Event Space) Booking Module Controllers ----
@@ -198,8 +199,8 @@ Route::middleware('auth')->group(function (): void {
     Route::get('/audit', ModulePageController::class)->middleware('permission:audit.view')->defaults('module', 'Audit')->defaults('title', 'Audit log')->name('audit.index');
     Route::get('/staff', ModulePageController::class)->middleware('permission:reports.view')->defaults('module', 'Staff')->defaults('title', 'Staff workspace')->name('staff.shortcut');
     Route::get('/users', ModulePageController::class)->middleware('permission:users.manage')->defaults('module', 'Administration')->defaults('title', 'Users')->name('users.index');
-    Route::get('/roles', ModulePageController::class)->middleware('permission:roles.manage')->defaults('module', 'Administration')->defaults('title', 'Roles')->name('roles.index');
-    Route::get('/permissions', ModulePageController::class)->middleware('permission:roles.manage')->defaults('module', 'Administration')->defaults('title', 'Permissions')->name('permissions.index');
+    Route::get('/roles', [RoleAdministrationController::class, 'index'])->middleware('permission:roles.manage')->name('roles.index');
+    Route::get('/permissions', [RoleAdministrationController::class, 'permissions'])->middleware('permission:roles.manage')->name('permissions.index');
 });
 
 // Finance and Fees: legacy fees_head.php, upload_due.php, fees_transaction.php,
@@ -329,6 +330,10 @@ Route::middleware(['auth', 'permission:transport.dashboard.view'])->prefix('tran
     Route::post('/change-requests/{change}/approve', [TransportOperationsController::class, 'approveChange'])->middleware('permission:transport.approvals.manage')->name('change-requests.approve');
     Route::post('/change-requests/{change}/reject', [TransportOperationsController::class, 'rejectChange'])->middleware('permission:transport.approvals.manage')->name('change-requests.reject');
     Route::get('/master', [TransportMasterDataController::class, 'index'])->middleware('permission:transport.route.view')->name('master.index');
+    Route::get('/master/buses', [TransportMasterDataController::class, 'buses'])->middleware('permission:transport.fleet.view')->name('master.buses.index');
+    Route::get('/master/stops', [TransportMasterDataController::class, 'stops'])->middleware('permission:transport.route.view')->name('master.stops.index');
+    Route::get('/master/routes', [TransportMasterDataController::class, 'routes'])->middleware('permission:transport.route.view')->name('master.routes.index');
+    Route::get('/master/cycles', [TransportMasterDataController::class, 'cycles'])->middleware('permission:transport.registration.view')->name('master.cycles.index');
     Route::post('/master/buses', [TransportMasterDataController::class, 'storeBus'])->middleware('permission:transport.fleet.manage')->name('master.buses.store');
     Route::put('/master/buses/{bus}', [TransportMasterDataController::class, 'updateBus'])->middleware('permission:transport.fleet.manage')->name('master.buses.update');
     Route::post('/master/stops', [TransportMasterDataController::class, 'storeStop'])->middleware('permission:transport.route.manage')->name('master.stops.store');
@@ -361,9 +366,10 @@ Route::middleware(['auth', 'permission:users.manage'])->prefix('admin')->name('a
     Route::post('/identities/students', [IdentityAdministrationController::class, 'storeStudent'])->middleware('permission:users.manage')->name('identities.students.store');
     Route::get('/identities/staff/create', [IdentityAdministrationController::class, 'createStaff'])->middleware('permission:users.manage')->name('identities.staff.create');
     Route::post('/identities/staff', [IdentityAdministrationController::class, 'storeStaff'])->middleware('permission:users.manage')->name('identities.staff.store');
-    Route::get('/roles', ModulePageController::class)->middleware('permission:roles.manage')->defaults('module', 'Administration')->defaults('title', 'Roles and permissions')->name('roles.index');
-    Route::post('/roles', ModulePageController::class)->middleware('permission:roles.manage')->defaults('module', 'Administration')->defaults('title', 'Create role')->name('roles.store');
-    Route::put('/roles/{role}', ModulePageController::class)->middleware('permission:roles.manage')->defaults('module', 'Administration')->defaults('title', 'Update role')->name('roles.update');
+    Route::get('/roles', [RoleAdministrationController::class, 'index'])->middleware('permission:roles.manage')->name('roles.index');
+    Route::post('/roles', [RoleAdministrationController::class, 'store'])->middleware('permission:roles.manage')->name('roles.store');
+    Route::put('/roles/{role}', [RoleAdministrationController::class, 'update'])->middleware('permission:roles.manage')->name('roles.update');
+    Route::delete('/roles/{role}', [RoleAdministrationController::class, 'destroy'])->middleware('permission:roles.manage')->name('roles.destroy');
     Route::get('/academic-periods', ModulePageController::class)->middleware('permission:academic_periods.manage')->defaults('module', 'Administration')->defaults('title', 'Academic periods')->name('academic_periods.index');
     Route::post('/academic-periods', ModulePageController::class)->middleware('permission:academic_periods.manage')->defaults('module', 'Administration')->defaults('title', 'Create academic period')->name('academic_periods.store');
     Route::put('/academic-periods/{period}', ModulePageController::class)->middleware('permission:academic_periods.manage')->defaults('module', 'Administration')->defaults('title', 'Update academic period')->name('academic_periods.update');

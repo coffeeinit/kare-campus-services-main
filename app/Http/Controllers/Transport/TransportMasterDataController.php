@@ -18,14 +18,39 @@ use Illuminate\View\View;
 
 class TransportMasterDataController extends Controller
 {
-    public function index(): View
+    public function index(): RedirectResponse
     {
-        return view('transport.master.index', [
-            'buses' => TransportBus::query()->latest('id')->paginate(20, ['*'], 'buses_page'),
-            'routes' => TransportRoute::query()->with('stops.stop')->latest('id')->paginate(20, ['*'], 'routes_page'),
-            'stops' => TransportStop::query()->latest('id')->paginate(20, ['*'], 'stops_page'),
-            'cycles' => BookingCycle::query()->transport()->latest('opens_at')->paginate(20, ['*'], 'cycles_page'),
+        return redirect()->route('transport.master.buses.index');
+    }
+
+    public function buses(): View
+    {
+        return view('transport.master.buses', [
+            'buses' => TransportBus::query()->latest('id')->paginate(20),
             'institutions' => Institution::query()->where('is_active', true)->orderBy('name')->get(),
+        ]);
+    }
+
+    public function stops(): View
+    {
+        return view('transport.master.stops', [
+            'stops' => TransportStop::query()->latest('id')->paginate(20),
+        ]);
+    }
+
+    public function routes(): View
+    {
+        return view('transport.master.routes', [
+            'routes' => TransportRoute::query()->with('stops.stop')->latest('id')->paginate(20),
+            'stops' => TransportStop::query()->orderBy('name')->get(),
+            'institutions' => Institution::query()->where('is_active', true)->orderBy('name')->get(),
+        ]);
+    }
+
+    public function cycles(): View
+    {
+        return view('transport.master.cycles', [
+            'cycles' => BookingCycle::query()->transport()->latest('opens_at')->paginate(20),
             'periods' => AcademicPeriod::query()->orderByDesc('starts_on')->get(),
         ]);
     }
